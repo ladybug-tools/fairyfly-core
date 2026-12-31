@@ -12,6 +12,7 @@ from ._base import _Base
 from .shape import Shape
 from .boundary import Boundary
 from .properties import WindowSystemProperties
+from .units import conversion_factor_to_meters
 from .typing import valid_uuid, float_positive, float_in_range_excl
 
 
@@ -490,7 +491,7 @@ class WindowSystem(_Base):
             self._position.xy_to_xyz(p1), self._position.xy_to_xyz(p2)
         )
         bound = Boundary((seg,))
-        bound._parent = self
+        bound.display_name = 'Exterior of Window'
         bounds = [bound]
         self.properties.apply_properties_to_exterior_boundaries(bounds)
         return bounds
@@ -533,13 +534,13 @@ class WindowSystem(_Base):
             self._position.xy_to_xyz(pts1[0]), self._position.xy_to_xyz(pts1[1])
         )
         bound1 = Boundary((seg1,))
-        bound1._parent = self
+        bound1.display_name = 'Interior Edge of Glass'
 
         seg2 = LineSegment3D.from_end_points(
             self._position.xy_to_xyz(pts2[0]), self._position.xy_to_xyz(pts2[1])
         )
         bound2 = Boundary((seg2,))
-        bound2._parent = self
+        bound2.display_name = 'Interior Center of Glass'
         bounds = [bound1, bound2]
         self.properties.apply_properties_to_interior_boundaries(bounds)
         return bounds
@@ -548,13 +549,20 @@ class WindowSystem(_Base):
     def glazing_cavity_boundaries(self):
         """Get a list of Boundary objects outlining each gas gap cavity."""
         bounds = []
-        for gap_shape in self.gap_shapes:
-            for seg in gap_shape.geometry.boundary_segments:
+        for i, gap_shape in enumerate(self.gap_shapes):
+            for j, seg in enumerate(gap_shape.geometry.boundary_segments):
                 bound = Boundary((seg,))
                 bound._parent = self
+                bound.display_name = 'Glazing Cavity Surface - Gap{}: Edge{}'.format(i+1, j+1)
                 bounds.append(bound)
         self.properties.apply_properties_to_cavity_boundaries(bounds)
         return bounds
+
+    @property
+    def boundaries(self):
+        """Get all Boundary objects ordered as exterior, interior, cavities."""
+        return self.exterior_boundaries + self.interior_boundaries + \
+            self.glazing_cavity_boundaries
 
     def move(self, moving_vec):
         """Move this WindowSystem along a vector.
