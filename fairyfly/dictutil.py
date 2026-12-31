@@ -6,6 +6,7 @@ library in order to be able to re-serialize almost any dictionary produced
 from the library.
 """
 from fairyfly.model import Model
+from fairyfly.window import WindowSystem
 from fairyfly.shape import Shape
 from fairyfly.boundary import Boundary
 
@@ -13,7 +14,7 @@ from fairyfly.boundary import Boundary
 def dict_to_object(fairyfly_dict, raise_exception=True):
     """Re-serialize a dictionary of almost any object within fairyfly.
 
-    This includes any Model, Shape or Boundary object.
+    This includes any Model, WindowSystem, Shape or Boundary object.
 
     Args:
         fairyfly_dict: A dictionary of any Fairyfly object. Note
@@ -32,6 +33,8 @@ def dict_to_object(fairyfly_dict, raise_exception=True):
 
     if obj_type == 'Model':
         return Model.from_dict(fairyfly_dict)
+    elif obj_type == 'WindowSystem':
+        return WindowSystem.from_dict(fairyfly_dict)
     elif obj_type == 'Shape':
         return Shape.from_dict(fairyfly_dict)
     elif obj_type == 'Boundary':
