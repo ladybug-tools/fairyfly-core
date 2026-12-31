@@ -7,6 +7,7 @@ from ladybug_geometry.geometry3d import Point3D, Vector3D, Plane
 from fairyfly.window import WindowSystem
 from fairyfly.shape import Shape
 from fairyfly.boundary import Boundary
+from fairyfly.model import Model
 from fairyfly.properties import WindowSystemProperties
 
 
@@ -439,3 +440,42 @@ def test_window_properties_apply_hooks():
 
     ws.properties.apply_properties_from_idf(SAMPLE_IDF)
     assert mock_ext.idf_str == SAMPLE_IDF
+
+
+def test_model_window_systems():
+    """Test Model integration with window_systems."""
+    ws1 = WindowSystem((6.0, 12.0, 6.0), system_height=150, spacer_height=12.0)
+    ws2 = WindowSystem((6.0, 12.0, 6.0), position=Point3D(50, 0, 0))
+
+    model = Model(None, None, [ws1], units='Millimeters')
+    assert model.window_systems == (ws1,)
+    assert model.min == Point3D(0, 0, 0)
+    assert model.max == Point3D(24, 162, 0)
+
+    model.add_window_system(ws2)
+    assert len(model.window_systems) == 2
+    assert model.window_systems_by_identifier([ws2.identifier]) == [ws2]
+
+    model.move(Vector3D(10, 0, 0))
+    assert model.window_systems[0].position.o == Point3D(10, 0, 0)
+
+    model.scale(2)
+    assert model.window_systems[0].system_height == 300.0
+
+    # duplicate and to_dict / from_dict
+    m_dup = model.duplicate()
+    assert m_dup.to_dict() == model.to_dict()
+    m_from = Model.from_dict(model.to_dict())
+    assert m_from.to_dict() == model.to_dict()
+
+    # from_objects
+    m_obj = Model.from_objects([ws1.duplicate()])
+    assert len(m_obj.window_systems) == 1
+
+    # duplicate identifier check
+    model.add_window_system(ws1.duplicate())
+    with pytest.raises(ValueError):
+        model.check_duplicate_window_system_identifiers()
+
+    model.remove_window_systems([ws2.identifier])
+    assert len(model.window_systems) == 2

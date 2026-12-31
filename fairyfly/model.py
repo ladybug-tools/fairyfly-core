@@ -19,6 +19,7 @@ from .checkdup import check_duplicate_identifiers, check_duplicate_identifiers_p
 from .properties import ModelProperties
 from .shape import Shape
 from .boundary import Boundary
+from .window import WindowSystem
 from .typing import clean_string, float_positive, invalid_dict_error
 from .config import folders
 import fairyfly.writer.model as writer
@@ -30,6 +31,7 @@ class Model(_Base):
     Args:
         shapes: A list of Shape objects in the model.
         boundaries: A list of the Boundary objects in the model.
+        window_systems: A list of WindowSystem objects in the model.
         units: Text for the units system in which the model geometry
             exists. Default: 'Millimeters'. Choose from the following:
 
@@ -57,6 +59,7 @@ class Model(_Base):
         * angle_tolerance
         * shapes
         * boundaries
+        * window_systems
         * shape_area
         * boundary_length
         * min
@@ -65,7 +68,8 @@ class Model(_Base):
         * user_data
     """
     __slots__ = (
-        '_shapes', '_boundaries', '_units', '_tolerance', '_angle_tolerance'
+        '_shapes', '_boundaries', '_window_systems', '_units',
+        '_tolerance', '_angle_tolerance'
     )
 
     # dictionary mapping validation error codes to a corresponding check function
@@ -79,9 +83,9 @@ class Model(_Base):
     UNITS = UNITS
     UNITS_TOLERANCES = UNITS_TOLERANCES
 
-    def __init__(self, shapes=None, boundaries=None,
+    def __init__(self, shapes=None, boundaries=None, window_systems=None,
                  units='Millimeters', tolerance=None, angle_tolerance=1.0):
-        """A collection of Shapes and Boundaries for an entire model."""
+        """A collection of Shapes, Boundaries, and WindowSystems for a model."""
         _Base.__init__(self, None)  # process the identifier
         self.units = units
         self.tolerance = tolerance
@@ -89,6 +93,7 @@ class Model(_Base):
 
         self.shapes = shapes
         self.boundaries = boundaries
+        self.window_systems = window_systems
         self._properties = ModelProperties(self)
 
     @classmethod
@@ -127,9 +132,17 @@ class Model(_Base):
                     boundaries.append(Boundary.from_dict(b))
                 except Exception as e:
                     invalid_dict_error(b, e)
+        window_systems = None  # import window_systems
+        if 'window_systems' in data and data['window_systems'] is not None:
+            window_systems = []
+            for w in data['window_systems']:
+                try:
+                    window_systems.append(WindowSystem.from_dict(w))
+                except Exception as e:
+                    invalid_dict_error(w, e)
 
         # build the model object
-        model = Model(shapes, boundaries, units, tol, angle_tol)
+        model = Model(shapes, boundaries, window_systems, units, tol, angle_tol)
         model.identifier = data['identifier']
         if 'display_name' in data and data['display_name'] is not None:
             model.display_name = data['display_name']
@@ -215,15 +228,19 @@ class Model(_Base):
         """
         shapes = []
         boundaries = []
+        window_systems = []
         for obj in objects:
             if isinstance(obj, Shape):
                 shapes.append(obj)
             elif isinstance(obj, Boundary):
                 boundaries.append(obj)
+            elif isinstance(obj, WindowSystem):
+                window_systems.append(obj)
             else:
                 raise TypeError(
-                    'Expected Shape or Boundary for Model. Got {}'.format(type(obj)))
-        return cls(shapes, boundaries, units, tolerance, angle_tolerance)
+                    'Expected Shape, Boundary, or WindowSystem for Model. '
+                    'Got {}'.format(type(obj)))
+        return cls(shapes, boundaries, window_systems, units, tolerance, angle_tolerance)
 
     @classmethod
     def from_layers(cls, thicknesses, height=200, base_plane=None,
@@ -348,6 +365,18 @@ class Model(_Base):
                 self.add_boundary(bound)
 
     @property
+    def window_systems(self):
+        """Get a tuple of all WindowSystem objects in the model."""
+        return tuple(self._window_systems)
+
+    @window_systems.setter
+    def window_systems(self, value):
+        self._window_systems = []
+        if value is not None:
+            for win_sys in value:
+                self.add_window_system(win_sys)
+
+    @property
     def shape_area(self):
         """Get the combined area of all shapes in the Model."""
         return sum(shape.area for shape in self._shapes)
@@ -421,6 +450,8 @@ class Model(_Base):
             self._shapes.append(shape)
         for boundary in other_model._boundaries:
             self._boundaries.append(boundary)
+        for win_sys in other_model._window_systems:
+            self._window_systems.append(win_sys)
 
     def add_shape(self, obj):
         """Add a Shape object to the model."""
@@ -446,6 +477,17 @@ class Model(_Base):
         for obj in objs:
             self.add_boundary(obj)
 
+    def add_window_system(self, obj):
+        """Add a WindowSystem object to the model."""
+        assert isinstance(obj, WindowSystem), \
+            'Expected WindowSystem. Got {}.'.format(type(obj))
+        self._window_systems.append(obj)
+
+    def add_window_systems(self, objs):
+        """Add a list of WindowSystem objects to the model."""
+        for obj in objs:
+            self.add_window_system(obj)
+
     def remove_shapes(self, shape_ids=None):
         """Remove Shapes from the model.
 
@@ -465,6 +507,18 @@ class Model(_Base):
                 removed. (Default: None).
         """
         self._boundaries = self._remove_by_ids(self.boundaries, boundary_ids)
+
+    def remove_window_systems(self, window_ids=None):
+        """Remove WindowSystems from the model.
+
+        Args:
+            window_ids: An optional list of WindowSystem identifiers to only
+                remove certain window systems from the model. If None, all
+                WindowSystems will be removed. (Default: None).
+        """
+        self._window_systems = self._remove_by_ids(
+            self.window_systems, window_ids
+        )
 
     def shapes_by_identifier(self, identifiers):
         """Get a list of Shape objects in the model given the Shape identifiers."""
@@ -504,6 +558,26 @@ class Model(_Base):
             )
         return boundaries
 
+    def window_systems_by_identifier(self, identifiers):
+        """Get a list of WindowSystem objects in the model given identifiers."""
+        win_systems, missing_ids = [], []
+        model_windows = self._window_systems
+        for obj_id in identifiers:
+            obj_id = str(obj_id)
+            for win_sys in model_windows:
+                if win_sys.identifier == obj_id:
+                    win_systems.append(win_sys)
+                    break
+            else:
+                missing_ids.append(obj_id)
+        if len(missing_ids) != 0:
+            all_objs = ' '.join(['"' + rid + '"' for rid in missing_ids])
+            raise ValueError(
+                'The following WindowSystems were not found in the model: {}'
+                .format(all_objs)
+            )
+        return win_systems
+
     def move(self, moving_vec):
         """Move this Model along a vector.
 
@@ -515,6 +589,8 @@ class Model(_Base):
             shape.move(moving_vec)
         for boundary in self._boundaries:
             boundary.move(moving_vec)
+        for win_sys in self._window_systems:
+            win_sys.move(moving_vec)
         self.properties.move(moving_vec)
 
     def rotate(self, axis, angle, origin):
@@ -530,6 +606,8 @@ class Model(_Base):
             shape.rotate(axis, angle, origin)
         for boundary in self._boundaries:
             boundary.rotate(axis, angle, origin)
+        for win_sys in self._window_systems:
+            win_sys.rotate(axis, angle, origin)
         self.properties.rotate(axis, angle, origin)
 
     def rotate_xy(self, angle, origin):
@@ -544,6 +622,8 @@ class Model(_Base):
             shape.rotate_xy(angle, origin)
         for boundary in self._boundaries:
             boundary.rotate_xy(angle, origin)
+        for win_sys in self._window_systems:
+            win_sys.rotate_xy(angle, origin)
         self.properties.rotate_xy(angle, origin)
 
     def reflect(self, plane):
@@ -575,6 +655,8 @@ class Model(_Base):
             shape.scale(factor, origin)
         for boundary in self._boundaries:
             boundary.scale(factor, origin)
+        for win_sys in self._window_systems:
+            win_sys.scale(factor, origin)
         self.properties.scale(factor, origin)
 
     def convert_to_units(self, units='Millimeters'):
@@ -743,6 +825,7 @@ class Model(_Base):
         # perform checks for duplicate identifiers
         msgs.append(self.check_duplicate_shape_identifiers(False, detailed))
         msgs.append(self.check_duplicate_boundary_identifiers(False, detailed))
+        msgs.append(self.check_duplicate_window_system_identifiers(False, detailed))
         # output a final report of errors or raise an exception
         full_msgs = [msg for msg in msgs if msg]
         if detailed:
@@ -783,6 +866,23 @@ class Model(_Base):
         return check_duplicate_identifiers_parent(
             self.boundaries, raise_exception, 'Boundary', detailed, '200002', 'Core',
             'Duplicate Boundary Identifier')
+
+    def check_duplicate_window_system_identifiers(
+            self, raise_exception=True, detailed=False):
+        """Check that there are no duplicate WindowSystem identifiers in the model.
+
+        Args:
+            raise_exception: Boolean to note whether a ValueError should be raised
+                if duplicate identifiers are found. (Default: True).
+            detailed: Boolean for whether the returned object is a detailed list of
+                dicts with error info or a string with a message. (Default: False).
+
+        Returns:
+            A string with the message or a list with a dictionary if detailed is True.
+        """
+        return check_duplicate_identifiers(
+            self._window_systems, raise_exception, 'WindowSystem', detailed,
+            '200003', 'Core', 'Duplicate WindowSystem Identifier')
 
     def check_planar(self, tolerance=None, raise_exception=True, detailed=False):
         """Check that all of the Model's geometry components are planar.
@@ -888,6 +988,9 @@ class Model(_Base):
         if self._boundaries != []:
             base['boundaries'] = [b.to_dict(True, included_prop)
                                   for b in self._boundaries]
+        if self._window_systems != []:
+            base['window_systems'] = [w.to_dict(True, included_prop)
+                                      for w in self._window_systems]
         if self.tolerance != 0:
             base['tolerance'] = self.tolerance
         if self.angle_tolerance != 0:
@@ -1094,7 +1197,8 @@ class Model(_Base):
 
     def _all_objects(self):
         """Get a single list of all the objects in a Model."""
-        return self._shapes + self._boundaries
+        win_shapes = [s for ws in self._window_systems for s in ws.shapes]
+        return self._shapes + self._boundaries + win_shapes
 
     @staticmethod
     def _remove_by_ids(objs, obj_ids):
@@ -1122,6 +1226,7 @@ class Model(_Base):
         new_model = Model(
             [shape.duplicate() for shape in self._shapes],
             [bound.duplicate() for bound in self._boundaries],
+            [ws.duplicate() for ws in self._window_systems],
             self.units, self.tolerance, self.angle_tolerance)
         new_model._identifier = self._identifier
         new_model._display_name = self._display_name
